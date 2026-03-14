@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mi presión</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f0f4f8; padding: 10px; color: #333; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 500px; margin: auto; }
+        h2 { text-align: center; color: #2c3e50; margin-bottom: 15px; }
+        .input-row { display: flex; gap: 8px; margin-bottom: 15px; flex-wrap: wrap; }
+        .input-group { flex: 1; min-width: 70px; }
+        label { font-size: 10px; font-weight: bold; color: #666; display: block; margin-bottom: 4px; text-transform: uppercase; }
+        input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 14px; text-align: center; }
+        button { width: 100%; padding: 14px; background: #27ae60; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        #chartContainer { margin: 10px 0; height: 180px; }
+        #consejoBox { margin-top: 15px; padding: 12px; border-radius: 10px; display: none; font-size: 13px; border-left: 5px solid #007bff; background: #eef7ff; line-height: 1.4; }
+        #historial { margin-top: 20px; max-height: 250px; overflow-y: auto; border-top: 1px solid #eee; padding-top: 10px; }
+        .registro { background: #fff; border-bottom: 1px solid #eee; padding: 10px 0; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; font-size: 13px; }
+        .tag { padding: 3px 6px; border-radius: 4px; font-size: 9px; text-align: center; font-weight: bold; }
+        .normal { background: #e8f5e9; color: #2e7d32; }
+        .baja { background: #e3f2fd; color: #1565c0; }
+        .alta { background: #ffebee; color: #c62828; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Reporte de mi Presón</h2>
+    
+    <div id="chartContainer">
+        <canvas id="myChart"></canvas>
+    </div>
+
+    <div id="consejoBox"></div> <div class="input-row">
+        <div class="input-group" style="flex: 100%; margin-bottom: 5px;">
+            <label>Tu Edad</label>
+            <input type="number" id="edad" value="25">
+        </div>
+        <div class="input-group">
+            <label>SYS</label>
+            <input type="number" id="sis" placeholder="120">
+        </div>
+        <div class="input-group">
+            <label>DIA</label>
+            <input type="number" id="dia" placeholder="80">
+        </div>
+        <div class="input-group">
+            <label>PULSE</label>
+            <input type="number" id="pul" placeholder="70">
+        </div>
+    </div>
+    
+    <button onclick="guardarRegistro()">Guardar Medición</button>
+
+    <div id="historial">
+        <div id="listaRegistros"></div>
+    </div>
+    <button onclick="borrarTodo()" style="background:transparent; color:#999; margin-top:15px; border:none; text-decoration:underline; font-size:11px; cursor:pointer; width:100%;">Limpiar historial</button>
+</div>
+
+<script>
+    let miGrafica;
+
+    window.onload = function() {
+        mostrarHistorial();
+        actualizarGrafica();
+    };
+
+    function guardarRegistro() {
+        const edad = parseInt(document.getElementById('edad').value);
+        const sis = parseInt(document.getElementById('sis').value);
+        const dia = parseInt(document.getElementById('dia').value);
+        const pul = parseInt(document.getElementById('pul').value);
+
+        if(!edad || !sis || !dia || !pul) return alert("Llena todos los campos");
+
+        const ahora = new Date();
+        const fechaHora = ahora.toLocaleDateString([], {day:'2-digit', month:'2-digit'}) + " " + ahora.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+
+        // Lógica de Estado y Tips
+        let estado = "NORMAL";
+        let clase = "normal";
+        let consejo = `<b>Análisis (${edad} años):</b><br>`;
+
+        // Umbrales por edad
+        let maxSis = (edad > 60) ? 140 : 130;
+        let maxDia = (edad > 60) ? 90 : 85;
+
+        if (sis < 90 || dia < 60) {
+            estado = "BAJA"; clase = "baja";
+            consejo += "⚠️ Presión baja. Bebe agua y descansa.";
+        } else if (sis > maxSis || dia > maxDia) {
+            estado = "ALTA"; clase = "alta";
+            consejo += "🚫 Presión alta. Evita sal/café y relájate.";
+        } else {
+            consejo += "✅ Presión en rango óptimo.";
+        }
+
+        if (pul > 100) consejo += "<br>💓 Pulso acelerado (Taquicardia).";
+        else if (pul < 55) consejo += "<br>🏃 Pulso bajo (Bradicardia).";
+
+        // Mostrar Tip
+        const box = document.getElementById('consejoBox');
+        box.style.display = "block";
+        box.innerHTML = consejo;
+
+        const nuevoDato = { sis, dia, pul, fechaHora, estado, clase, edad };
+        let registros = JSON.parse(localStorage.getItem("presion_v5") || "[]");
+        registros.unshift(nuevoDato);
+        localStorage.setItem("presion_v5", JSON.stringify(registros));
+
+        document.getElementById('sis').value = "";
+        document.getElementById('dia').value = "";
+        document.getElementById('pul').value = "";
+        
+        mostrarHistorial();
+        actualizarGrafica();
+    }
+
+    function mostrarHistorial() {
+        let registros = JSON.parse(localStorage.getItem("presion_v5") || "[]");
+        let html = "";
+        registros.slice(0, 10).forEach(r => {
+            html += `<div class="registro">
+                        <div style="font-weight:bold">${r.sis}/${r.dia}</div>
+                        <div style="text-align:center">💓 ${r.pul}</div>
+                        <div class="tag ${r.clase}">${r.estado}</div>
+                        <div style="grid-column: span 3; font-size:10px; color:#aaa;">${r.fechaHora} (${r.edad} años)</div>
+                     </div>`;
+        });
+        document.getElementById('listaRegistros').innerHTML = html;
+    }
+
+    function actualizarGrafica() {
+        let registros = JSON.parse(localStorage.getItem("presion_v5") || "[]").reverse();
+        let ultimos = registros.slice(-7);
+        
+        const etiquetas = ultimos.map(r => r.fechaHora.split(" ")[0]);
+        const datosSis = ultimos.map(r => r.sis);
+        const datosDia = ultimos.map(r => r.dia);
+
+        if (miGrafica) { miGrafica.destroy(); }
+
+        const ctx = document.getElementById('myChart').getContext('2d');
+        miGrafica = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: etiquetas,
+                datasets: [
+                    { label: 'SYS', data: datosSis, borderColor: '#dc3545', backgroundColor: '#dc3545', tension: 0.3, fill: false },
+                    { label: 'DIA', data: datosDia, borderColor: '#007bff', backgroundColor: '#007bff', tension: 0.3, fill: false }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { min: 40, max: 180 } },
+                plugins: { legend: { labels: { boxWidth: 10, font: { size: 10 } } } }
+            }
+        });
+    }
+
+    function borrarTodo() {
+        if(confirm("¿Borrar todo el historial?")) {
+            localStorage.removeItem("presion_v5");
+            location.reload();
+        }
+    }
+</script>
+
+</body>
+</html>
